@@ -1,10 +1,6 @@
 var sendBtn = document.getElementById('sendBtn');
 var textbox = document.getElementById('textbox');
 var chatContainer = document.getElementById('chatContainer');
-var user = {
-    message:""
-};
-
 
 function sendMessage(userMessage){
     var messageElement = document.createElement('div');
