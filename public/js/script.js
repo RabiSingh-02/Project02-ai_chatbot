@@ -1,77 +1,94 @@
-var sendBtn = document.getElementById('sendBtn');
-var textbox = document.getElementById('textbox');
-var chatContainer = document.getElementById('chatContainer');
+(function () {
+    var form = document.getElementById('chatForm');
+    var sendBtn = document.getElementById('sendBtn');
+    var textbox = document.getElementById('textbox');
+    var chatContainer = document.getElementById('chatContainer');
 
-function sendMessage(userMessage){
-    var messageElement = document.createElement('div');
-    messageElement.classList.add("message", "user-message");
-    messageElement.innerText = userMessage;
-    chatContainer.appendChild(messageElement);
-    chatContainer.scrollTop = chatContainer.scrollHeight;
-}
+    var REQUEST_TIMEOUT_MS = 45000;
+    var busy = false;
 
-textbox.addEventListener("keypress", function(e){
-    if (e.key === "Enter"){
-        e.preventDefault();
-        sendBtn.click();
+    function scrollToBottom() {
+        chatContainer.scrollTop = chatContainer.scrollHeight;
     }
-});
 
+    function addMessage(text, type, extraClass) {
+        var el = document.createElement('div');
+        el.classList.add('message', type);
+        if (extraClass) el.classList.add(extraClass);
+        el.textContent = text;
+        chatContainer.appendChild(el);
+        scrollToBottom();
+        return el;
+    }
 
-function chatbotResponse(reply){
-    var messageElement = document.createElement('div');
+    function showThinking() {
+        var el = document.createElement('div');
+        el.classList.add('message', 'bot-message');
+        el.setAttribute('aria-label', 'Chatbot is typing');
+        el.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+        chatContainer.appendChild(el);
+        scrollToBottom();
+        return el;
+    }
 
-    messageElement.classList.add("message", "bot-message");
-    messageElement.innerText=reply;
+    function setBusy(state) {
+        busy = state;
+        sendBtn.disabled = state;
+        textbox.disabled = state;
+        if (!state) textbox.focus();
+    }
 
-    chatContainer.appendChild(messageElement);
-
-    chatContainer.scrollTop = chatContainer.scrollHeight;
-}
-
-
-function showThinking(){
-    var thinkingElement = document.createElement('div');
-    thinkingElement.classList.add("message", "bot-message");
-
-    thinkingElement.innerHTML = `
-    <span>Chatbot:</span>
-    <span class = "dot"></span>
-    <span class = "dot"></span>
-    <span class = "dot"></span>
-    `;
-
-    chatContainer.appendChild(thinkingElement);
-    chatContainer.scrollTop = chatContainer.scrollHeight;
-
-    return thinkingElement;
-}
-
-sendBtn.addEventListener('click', async function(e){
-    var userMessage = textbox.value;
-    
-    if(userMessage == ""){
-        alert('Please Enter A Text');
-    }else{
-        let userMessageText = userMessage.trim();
-        textbox.value = "";
-        sendMessage(userMessageText);
-        const thinking = showThinking();
-        try{
-            const response = await fetch('/chat', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({message: userMessageText})
-        });
-        const data = await response.json();
-        thinking.remove();
-        chatbotResponse(data.reply);
-        } catch(error) {
-            thinking.remove();
-            chatbotResponse("Error In Getting Response");
+    async function askBot(message) {
+        var controller = new AbortController();
+        var timer = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
+        try {
+            var response = await fetch('/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: message }),
+                signal: controller.signal
+            });
+            var data = await response.json();
+            if (!response.ok || !data.reply) {
+                throw new Error(data.error || 'No reply received');
+            }
+            return data.reply;
+        } finally {
+            clearTimeout(timer);
         }
-    
     }
-});
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (busy) return;
+
+        var message = textbox.value.trim();
+        if (message === '') {
+            textbox.value = '';
+            textbox.focus();
+            return;
+        }
+
+        textbox.value = '';
+        addMessage(message, 'user-message');
+        var thinking = showThinking();
+        setBusy(true);
+
+        try {
+            var reply = await askBot(message);
+            thinking.remove();
+            addMessage(reply, 'bot-message');
+        } catch (error) {
+            thinking.remove();
+            var text = error.name === 'AbortError'
+                ? 'The AI took too long to respond. Please try again.'
+                : "The AI couldn't respond right now. Please try again in a moment.";
+            addMessage(text, 'bot-message', 'error-message');
+        } finally {
+            setBusy(false);
+        }
+    });
+
+    addMessage("Hi, I'm your AI assistant. Ask me anything.", 'bot-message');
+
+})();
